@@ -1,0 +1,291 @@
+================================================================================
+RESPUESTAS ITEM 9: ROUTER DEFAULT
+================================================================================
+
+================================================================================
+CONCEPTO DE ROUTER DEFAULT
+================================================================================
+
+El router default es aquel al cual se envían todos los paquetes que no tienen
+una ruta específica en la tabla de rutas. En redes reales, el router default
+es el que conoce cómo llegar al resto del Internet fuera de la red local.
+
+Para esta implementación, el router default tiene la dirección:
+- IP: 127.0.0.1
+- Puerto: 7000
+
+================================================================================
+POSICIÓN DE LA RUTA DEFAULT EN LA TABLA
+================================================================================
+
+PREGUNTA: ¿En qué posición (línea) de la tabla debería ir la ruta default?
+
+RESPUESTA:
+La ruta default debe ir en la ÚLTIMA POSICIÓN de la tabla de rutas.
+
+JUSTIFICACIÓN:
+Las tablas de rutas se procesan en orden descendente (de arriba hacia abajo).
+El algoritmo busca la primera ruta que coincida con el destino del paquete.
+
+Por lo tanto:
+1. Primero se deben listar las rutas ESPECÍFICAS (rangos pequeños de puertos)
+2. Al final se debe listar la ruta DEFAULT (rango amplio que captura todo)
+
+Si la ruta default estuviera al principio, capturaría TODOS los paquetes
+(incluso los que tienen rutas específicas), lo cual es incorrecto.
+
+ANALOGÍA CON REDES REALES:
+En redes IP reales, la ruta default se representa como 0.0.0.0/0 y también
+se coloca como última opción en la tabla de rutas, después de todas las
+rutas más específicas.
+
+================================================================================
+FORMATO DE LA RUTA DEFAULT
+================================================================================
+
+Formato usado:
+127.0.0.1 0 65535 127.0.0.1 7000
+
+Explicación:
+- Red destino: 127.0.0.1
+- Puerto inicial: 0 (puerto más bajo posible)
+- Puerto final: 65535 (puerto más alto posible)
+- Gateway IP: 127.0.0.1
+- Gateway puerto: 7000
+
+Este rango (0-65535) cubre TODOS los puertos posibles, funcionando como
+una "ruta comodín" que captura cualquier destino que no haya sido capturado
+por las rutas específicas anteriores.
+
+================================================================================
+NUEVAS TABLAS DE RUTAS (EJEMPLO CON 5 ROUTERS)
+================================================================================
+
+# Tabla de rutas para R1 (127.0.0.1:8881)
+# archivo: rutas_R1_v5.txt
+
+127.0.0.1 8882 8885 127.0.0.1 8882
+127.0.0.1 0 65535 127.0.0.1 7000
+
+Explicación:
+- Línea 1: Rutas específicas hacia R2-R5 (pasa por R2)
+- Línea 2: Ruta default - cualquier otro destino va al router default
+
+
+# Tabla de rutas para R2 (127.0.0.1:8882)
+# archivo: rutas_R2_v5.txt
+
+127.0.0.1 8881 8881 127.0.0.1 8881
+127.0.0.1 8883 8885 127.0.0.1 8883
+127.0.0.1 8883 8885 127.0.0.1 8884
+127.0.0.1 0 65535 127.0.0.1 7000
+
+Explicación:
+- Línea 1: Ruta específica hacia R1
+- Líneas 2-3: Rutas múltiples hacia R3-R5 (round-robin entre R3 y R4)
+- Línea 4: Ruta default
+
+
+# Tabla de rutas para R3 (127.0.0.1:8883)
+# archivo: rutas_R3_v5.txt
+
+127.0.0.1 8881 8882 127.0.0.1 8882
+127.0.0.1 8881 8882 127.0.0.1 8885
+127.0.0.1 8884 8885 127.0.0.1 8882
+127.0.0.1 8884 8885 127.0.0.1 8885
+127.0.0.1 0 65535 127.0.0.1 7000
+
+Explicación:
+- Líneas 1-4: Rutas específicas con múltiples opciones (round-robin)
+- Línea 5: Ruta default
+
+
+# Tabla de rutas para R4 (127.0.0.1:8884)
+# archivo: rutas_R4_v5.txt
+
+127.0.0.1 8881 8883 127.0.0.1 8882
+127.0.0.1 8881 8883 127.0.0.1 8885
+127.0.0.1 8885 8885 127.0.0.1 8885
+127.0.0.1 0 65535 127.0.0.1 7000
+
+Explicación:
+- Líneas 1-3: Rutas específicas con múltiples opciones
+- Línea 4: Ruta default
+
+
+# Tabla de rutas para R5 (127.0.0.1:8885)
+# archivo: rutas_R5_v5.txt
+
+127.0.0.1 8881 8884 127.0.0.1 8884
+127.0.0.1 8881 8884 127.0.0.1 8883
+127.0.0.1 0 65535 127.0.0.1 7000
+
+Explicación:
+- Líneas 1-2: Rutas específicas con múltiples opciones (round-robin)
+- Línea 3: Ruta default
+
+
+# Tabla de rutas para Router Default (127.0.0.1:7000)
+# archivo: rutas_DEFAULT_v5.txt
+
+(vacía)
+
+Explicación:
+El router default no necesita tabla de rutas porque simula el "resto del
+Internet". Simplemente recibe paquetes y muestra sus mensajes. No reenvía
+nada a ningún otro router.
+
+================================================================================
+FUNCIONAMIENTO
+================================================================================
+
+EJEMPLO 1: Paquete con destino dentro de la red
+------------------------------------------------
+
+Paquete: 127.0.0.1:8883:Hola R3
+
+Router R1 consulta su tabla:
+1. Revisa: "127.0.0.1 8882 8885" → 8883 está en rango [8882, 8885]
+   COINCIDE → envía a 127.0.0.1:8882
+2. No llega a revisar la ruta default
+
+Resultado: El paquete sigue su ruta normal hacia R3.
+
+
+EJEMPLO 2: Paquete con destino fuera de la red
+-----------------------------------------------
+
+Paquete: 127.0.0.1:9999:Mensaje al exterior
+
+Router R1 consulta su tabla:
+1. Revisa: "127.0.0.1 8882 8885" → 9999 NO está en rango [8882, 8885]
+   NO COINCIDE → continúa a la siguiente línea
+2. Revisa: "127.0.0.1 0 65535" → 9999 está en rango [0, 65535]
+   COINCIDE → envía a 127.0.0.1:7000 (router default)
+
+Resultado: El paquete es enviado al router default, que lo recibe y muestra
+el mensaje. Esto simula que el paquete sale hacia el "resto del Internet".
+
+
+EJEMPLO 3: Paquete con IP diferente
+------------------------------------
+
+Paquete: 192.168.1.1:8080:Mensaje a otra red
+
+Router R1 consulta su tabla:
+1. Revisa: "127.0.0.1 8882 8885" → IP no coincide (192.168.1.1 ≠ 127.0.0.1)
+   NO COINCIDE → continúa
+2. Revisa: "127.0.0.1 0 65535" → IP no coincide
+   NO COINCIDE → no hay ruta
+
+Resultado: El paquete es descartado porque ninguna ruta (ni siquiera la
+default) coincide con la IP destino.
+
+NOTA: En nuestra simulación, todas las rutas son para 127.0.0.1, por lo que
+paquetes con otras IPs serán descartados. Esto es correcto para nuestra
+implementación local.
+
+================================================================================
+COMPARACIÓN CON REDES REALES
+================================================================================
+
+EN REDES REALES:
+- Ruta default: 0.0.0.0/0 via [gateway_IP]
+- Captura cualquier IP que no tenga ruta específica
+- Siempre es la última en la tabla de rutas
+
+EN NUESTRA SIMULACIÓN:
+- Ruta default: 127.0.0.1 0 65535 127.0.0.1 7000
+- Captura cualquier puerto que no tenga ruta específica (en 127.0.0.1)
+- Siempre es la última en la tabla de rutas
+
+El concepto es el mismo, solo que adaptado a nuestra simulación que usa
+puertos en lugar de rangos de IPs.
+
+================================================================================
+INSTRUCCIONES PARA EL TEST
+================================================================================
+
+SETUP:
+------
+Ejecutar 6 routers (R1-R5 + Default):
+
+Terminal 1 - R1:
+cd /Users/vicentemunoz/Downloads/Redes-5
+python3 router.py 127.0.0.1 8881 rutas_R1_v5.txt
+
+Terminal 2 - R2:
+python3 router.py 127.0.0.1 8882 rutas_R2_v5.txt
+
+Terminal 3 - R3:
+python3 router.py 127.0.0.1 8883 rutas_R3_v5.txt
+
+Terminal 4 - R4:
+python3 router.py 127.0.0.1 8884 rutas_R4_v5.txt
+
+Terminal 5 - R5:
+python3 router.py 127.0.0.1 8885 rutas_R5_v5.txt
+
+Terminal 6 - Router Default:
+python3 router.py 127.0.0.1 7000 rutas_DEFAULT_v5.txt
+
+
+PRUEBA 1: Paquete dentro de la red
+-----------------------------------
+Terminal 7:
+echo "127.0.0.1;8883;Mensaje normal a R3" | nc -u 127.0.0.1 8881
+
+Resultado esperado:
+- R1 lo reenvía a R2 (como antes)
+- R2 lo reenvía a R3 (como antes)
+- R3 muestra: "Mensaje normal a R3"
+- El router default NO recibe nada
+
+
+PRUEBA 2: Paquete fuera de la red (puerto inexistente)
+-------------------------------------------------------
+Terminal 7:
+echo "127.0.0.1;9999;Este mensaje va al default" | nc -u 127.0.0.1 8881
+
+Resultado esperado:
+- R1 no encuentra ruta específica, usa la default
+- R1 muestra: "redirigiendo paquete ... hacia 127.0.0.1:7000"
+- Router Default recibe el paquete y muestra: "Este mensaje va al default"
+
+
+PRUEBA 3: Múltiples paquetes fuera de la red
+---------------------------------------------
+Terminal 7:
+echo "127.0.0.1;9999;Paquete 1 al default" | nc -u 127.0.0.1 8882
+echo "127.0.0.1;10000;Paquete 2 al default" | nc -u 127.0.0.1 8883
+echo "127.0.0.1;6000;Paquete 3 al default" | nc -u 127.0.0.1 8884
+
+Resultado esperado:
+- Cada router (R2, R3, R4) reenvía su paquete al router default
+- Router Default muestra los 3 mensajes
+
+
+VERIFICACIÓN:
+-------------
+✓ Los paquetes con destinos dentro de la red siguen funcionando normalmente
+✓ Los paquetes con destinos fuera de la red son enviados al router default
+✓ El router default recibe y muestra los mensajes correctamente
+✓ La ruta default solo se usa cuando no hay ruta específica
+
+================================================================================
+CONCLUSIÓN
+================================================================================
+
+La ruta default debe ir SIEMPRE en la ÚLTIMA POSICIÓN de la tabla de rutas
+porque:
+
+1. Las tablas se procesan en orden (de arriba hacia abajo)
+2. Se selecciona la PRIMERA ruta que coincide
+3. La ruta default debe ser la "opción de último recurso"
+4. Si estuviera al principio, capturaría todos los paquetes incorrectamente
+
+Este es un principio fundamental del enrutamiento que aplica tanto en nuestra
+simulación como en redes IP reales.
+
+================================================================================
+

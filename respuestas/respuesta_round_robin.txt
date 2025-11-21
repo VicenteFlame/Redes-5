@@ -1,0 +1,139 @@
+DESCRIPCIÓN DEL DISEÑO DE ROUND-ROBIN
+
+================================================================================
+DECISIÓN DE DISEÑO
+================================================================================
+
+El código implementa round-robin utilizando una variable global (diccionario)
+llamada 'round_robin_state' que mantiene el estado del índice para cada área
+de red de forma independiente.
+
+================================================================================
+ESTRUCTURA DE DATOS
+================================================================================
+
+Variable global: round_robin_state = {}
+
+Estructura del diccionario:
+{
+    destination_key: current_index
+}
+
+Donde:
+- destination_key: tupla (dest_ip, port_start, port_end) que identifica 
+  unívocamente un área de red
+- current_index: entero que indica cuál ruta se usará en el próximo envío
+  para esa área de red específica
+
+================================================================================
+FUNCIONAMIENTO
+================================================================================
+
+1. IDENTIFICACIÓN DE RUTAS MÚLTIPLES:
+   Cuando se consulta la tabla de rutas para un destino específico, el código
+   recorre todas las líneas y recolecta TODAS las rutas que coinciden con el
+   destino solicitado (mismo IP y puerto dentro del rango).
+
+2. IDENTIFICACIÓN DE ÁREA DE RED:
+   Se utiliza como clave el rango de destino (dest_ip, port_start, port_end)
+   de las rutas que coincidieron. Esto permite que el router mantenga estados
+   de round-robin independientes para diferentes áreas de red.
+   
+   Por ejemplo:
+   - Rutas hacia 127.0.0.1:8883-8885 tendrán su propio contador
+   - Rutas hacia 127.0.0.1:8881-8884 tendrán otro contador independiente
+
+3. SELECCIÓN DE RUTA CON ROUND-ROBIN:
+   a) Si es la primera vez que se accede a esta área de red, se inicializa
+      el índice en 0
+   b) Se selecciona la ruta en la posición 'current_index' de la lista de
+      rutas coincidentes
+   c) Se incrementa el índice de forma circular usando módulo:
+      new_index = (current_index + 1) % total_de_rutas
+
+4. PERSISTENCIA DEL ESTADO:
+   El estado se mantiene en la variable global durante toda la ejecución del
+   router, lo que permite alternar correctamente entre rutas en envíos
+   sucesivos.
+
+================================================================================
+EJEMPLO DE FUNCIONAMIENTO
+================================================================================
+
+Supongamos que R2 tiene estas rutas hacia el rango 8883-8885:
+
+127.0.0.1 8883 8885 127.0.0.1 8883
+127.0.0.1 8883 8885 127.0.0.1 8884
+
+Estado inicial: round_robin_state = {}
+
+Paquete 1 a 127.0.0.1:8885:
+- Se encuentran 2 rutas coincidentes
+- destination_key = ('127.0.0.1', 8883, 8885)
+- No existe en round_robin_state, se inicializa en 0
+- Se selecciona ruta en índice 0: 127.0.0.1:8883
+- Se actualiza: round_robin_state[key] = 1
+
+Paquete 2 a 127.0.0.1:8885:
+- Se encuentran 2 rutas coincidentes
+- destination_key = ('127.0.0.1', 8883, 8885)
+- Existe en round_robin_state con valor 1
+- Se selecciona ruta en índice 1: 127.0.0.1:8884
+- Se actualiza: round_robin_state[key] = 0 (por módulo: 2 % 2 = 0)
+
+Paquete 3 a 127.0.0.1:8885:
+- Se encuentran 2 rutas coincidentes
+- destination_key = ('127.0.0.1', 8883, 8885)
+- Existe en round_robin_state con valor 0
+- Se selecciona ruta en índice 0: 127.0.0.1:8883
+- Se actualiza: round_robin_state[key] = 1
+
+Y así sucesivamente, alternando entre las dos rutas.
+
+================================================================================
+MANEJO DE MÚLTIPLES ÁREAS DE RED
+================================================================================
+
+El diseño permite manejar correctamente múltiples áreas de red simultáneamente.
+
+Por ejemplo, si R2 tiene:
+- 2 rutas hacia 8883-8885 (área A)
+- 2 rutas hacia 8881-8882 (área B)
+
+El diccionario round_robin_state mantendrá entradas separadas:
+{
+    ('127.0.0.1', 8883, 8885): índice_área_A,
+    ('127.0.0.1', 8881, 8882): índice_área_B
+}
+
+Esto asegura que el ciclo round-robin de cada área es independiente del otro.
+
+================================================================================
+VENTAJAS DEL DISEÑO
+================================================================================
+
+1. SIMPLICIDAD: Uso de diccionario global que es fácil de entender y mantener
+
+2. ESCALABILIDAD: Funciona con cualquier número de rutas alternativas por área
+
+3. INDEPENDENCIA: Cada área de red mantiene su propio estado de round-robin
+
+4. EFICIENCIA: Búsqueda en O(1) del estado actual usando diccionario
+
+5. CORRECCIÓN: El uso de módulo garantiza que el índice siempre esté dentro
+   del rango válido de rutas disponibles
+
+================================================================================
+LIMITACIONES
+================================================================================
+
+1. El estado se pierde si el router se reinicia (no hay persistencia a disco)
+
+2. Usa variable global, lo que podría dificultar testing en algunos casos
+   (aunque es apropiado para este contexto de un solo proceso router)
+
+3. El orden de round-robin depende del orden en que aparecen las rutas en el
+   archivo de configuración
+
+================================================================================
+

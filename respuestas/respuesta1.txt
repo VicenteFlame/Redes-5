@@ -1,0 +1,70 @@
+COMPARACIÓN: TABLA DE RUTAS SIMULADA vs TABLA DE RUTAS REAL
+
+=== SIMILITUDES ===
+
+1. Estructura conceptual: Ambas tablas contienen dos elementos fundamentales:
+   - Network Destination (red de destino)
+   - Gateway/Next Hop (siguiente salto para llegar al destino)
+
+2. Funcionamiento de forwarding: En ambos casos, cuando un router recibe un paquete:
+   - Verifica si es el destinatario final
+   - Si no lo es, consulta la tabla de rutas para determinar el siguiente salto
+   - Reenvía el paquete hacia el gateway correspondiente
+
+3. Búsqueda secuencial: Ambas tablas verifican las entradas en orden descendente hasta 
+   encontrar una coincidencia con el destino del paquete.
+
+4. Descarte de paquetes: Si no se encuentra una ruta válida en la tabla, el paquete 
+   es descartado en ambos casos.
+
+5. Concepto de rango: Ambas utilizan rangos para agrupar destinos que comparten la 
+   misma ruta (CIDR en tablas reales, rangos de puertos en la simulación).
+
+
+=== DIFERENCIAS ===
+
+1. Representación de redes:
+   - REAL: Utiliza rangos de direcciones IP mediante notación CIDR (ej: 192.168.1.0/24)
+            para representar redes completas con múltiples hosts.
+   - SIMULADA: Utiliza rangos de puertos (ej: 8881-8883) sobre una única IP local 
+               (127.0.0.1) para simular diferentes hosts/routers.
+
+2. Uso de puertos:
+   - REAL: Los puertos se utilizan en la capa de transporte para distinguir procesos 
+           o servicios dentro de un mismo host.
+   - SIMULADA: Los puertos se utilizan en la capa de red para distinguir diferentes 
+               routers/hosts, reemplazando la función de las direcciones IP.
+
+3. Alcance de la red:
+   - REAL: Opera sobre múltiples redes físicas y lógicas distribuidas geográficamente.
+   - SIMULADA: Opera localmente en una única máquina (localhost) con propósitos 
+               pedagógicos.
+
+4. Complejidad y metadatos:
+   - REAL: Incluye información adicional como:
+           * Máscaras de subred
+           * Métricas (costo de la ruta)
+           * Interfaz de red de salida
+           * Tipo de ruta (estática, dinámica)
+           * Ruta por defecto (0.0.0.0/0)
+   - SIMULADA: Estructura simplificada con solo 5 campos:
+               [IP_Red] [Puerto_Inicial] [Puerto_Final] [IP_Gateway] [Puerto_Gateway]
+
+5. Escalabilidad:
+   - REAL: Diseñada para manejar millones de rutas en routers de Internet (BGP, OSPF).
+   - SIMULADA: Diseñada para fines educativos con un número limitado de routers.
+
+6. Protocolos de enrutamiento:
+   - REAL: Las tablas se actualizan dinámicamente mediante protocolos como RIP, OSPF, 
+           BGP, entre otros.
+   - SIMULADA: Las tablas son estáticas y deben configurarse manualmente en archivos .txt.
+
+
+=== CONCLUSIÓN ===
+
+La tabla de rutas simulada mantiene los conceptos fundamentales del enrutamiento real 
+(destino, gateway, forwarding), pero simplifica la implementación usando puertos en 
+lugar de direcciones IP para facilitar el aprendizaje. Esta abstracción permite 
+comprender los principios del enrutamiento sin la complejidad de configurar una red 
+real con múltiples dispositivos y direcciones IP.
+

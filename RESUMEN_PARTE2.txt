@@ -1,0 +1,261 @@
+================================================================================
+RESUMEN - PARTE 2: IMPLEMENTACIÓN DE TTL (TIME TO LIVE)
+================================================================================
+
+================================================================================
+OBJETIVO
+================================================================================
+
+Agregar el campo TTL (Time To Live) al header de los paquetes IP para prevenir
+loops infinitos en el enrutamiento. El TTL se decrementa en cada salto y el
+paquete se descarta cuando llega a 0.
+
+================================================================================
+NUEVO FORMATO DE PAQUETE
+================================================================================
+
+ANTERIOR (Parte 1):
+[Dirección IP];[Puerto];[mensaje]
+
+NUEVO (Parte 2):
+[Dirección IP];[Puerto];[TTL];[mensaje]
+
+Ejemplo: 127.0.0.1;8883;5;Hola mundo
+
+Donde:
+- 127.0.0.1: IP de destino
+- 8883: Puerto de destino
+- 5: TTL (valor entre 1 y 255)
+- Hola mundo: Mensaje
+
+================================================================================
+CAMBIOS IMPLEMENTADOS
+================================================================================
+
+ITEM 1: Modificación de parse_packet y create_packet
+-----------------------------------------------------
+
+1. parse_packet():
+   - Ahora divide el paquete en 4 partes (antes 3)
+   - Extrae el campo TTL y lo convierte a entero
+   - Retorna diccionario con: dest_ip, dest_port, ttl, data
+
+2. create_packet():
+   - Ahora incluye el campo TTL en el paquete reconstruido
+   - Formato: "{};{};{};{}".format(dest_ip, dest_port, ttl, data)
+
+ITEM 2: Procesamiento basado en TTL
+------------------------------------
+
+Al recibir un paquete:
+1. Se extrae el TTL del paquete parseado
+2. Si TTL <= 0: Se descarta e imprime "Se recibio paquete [paquete_ip] con TTL 0"
+3. Si TTL > 0: Se procesa normalmente (entrega local o forward)
+
+ITEM 3: Decremento de TTL antes de forward
+-------------------------------------------
+
+Antes de reenviar un paquete:
+1. Se decrementa el TTL: parsed_packet['ttl'] = ttl - 1
+2. Se crea el nuevo paquete con el TTL decrementado
+3. Se reenvía al siguiente salto
+
+Esto asegura que el router receptor vea el TTL ya decrementado.
+
+================================================================================
+FUNCIONAMIENTO DEL TTL
+================================================================================
+
+CASO 1: Paquete con TTL suficiente
+-----------------------------------
+Ruta: R1 -> R2 -> R3 (2 saltos)
+TTL inicial: 5
+
+R1 recibe (TTL=5) -> reenvía (TTL=4)
+R2 recibe (TTL=4) -> reenvía (TTL=3)
+R3 recibe (TTL=3) -> procesa (TTL > 0) ✓
+
+Resultado: El mensaje llega correctamente
+
+
+CASO 2: Paquete con TTL insuficiente
+-------------------------------------
+Ruta: R1 -> R2 -> R3 (2 saltos)
+TTL inicial: 1
+
+R1 recibe (TTL=1) -> reenvía (TTL=0)
+R2 recibe (TTL=0) -> descarta ✗
+
+Resultado: El paquete se descarta en R2, nunca llega a R3
+
+
+CASO 3: TTL exacto al número de saltos
+---------------------------------------
+Ruta: R1 -> R2 -> R3 (2 saltos)
+TTL inicial: 2
+
+R1 recibe (TTL=2) -> reenvía (TTL=1)
+R2 recibe (TTL=1) -> reenvía (TTL=0)
+R3 recibe (TTL=0) -> descarta ✗
+
+Resultado: El paquete se descarta en el destino final
+
+OBSERVACIÓN IMPORTANTE:
+Para que un paquete llegue a su destino, el TTL debe ser MAYOR que el
+número de saltos, no igual. TTL_mínimo = número_de_saltos + 1
+
+
+CASO 4: Prevención de loop infinito
+------------------------------------
+Configuración con loop: R1 <-> R2 (tabla mal configurada)
+TTL inicial: 5
+
+R1 (TTL=5) -> R2 (TTL=4) -> R1 (TTL=3) -> R2 (TTL=2) -> 
+R1 (TTL=1) -> R2 (TTL=0) -> descarta ✗
+
+Resultado: El loop se detiene después de 5 saltos. El paquete no circula
+infinitamente gracias al TTL.
+
+================================================================================
+COMPARACIÓN: SIN TTL vs CON TTL
+================================================================================
+
+SIN TTL (Parte 1):
+------------------
+- Loop infinito: El paquete circula indefinidamente
+- Recursos: Consumo infinito de CPU y ancho de banda
+- Sistema: Se vuelve inutilizable
+- Síntoma: Mensajes de "redirigiendo" sin fin
+
+CON TTL (Parte 2):
+------------------
+- Loop finito: El paquete circula máximo TTL saltos
+- Recursos: Consumo limitado y predecible
+- Sistema: Se mantiene funcional
+- Síntoma: Mensaje de "TTL 0" y el loop termina
+
+================================================================================
+ARCHIVOS CREADOS/MODIFICADOS
+================================================================================
+
+MODIFICADO:
+-----------
+- router.py:
+  * parse_packet() - Ahora maneja 4 campos
+  * create_packet() - Incluye TTL en el paquete
+  * Loop principal - Verifica TTL y lo decrementa
+
+CREADOS:
+--------
+- test_ttl_parse_create.py - Test del Item 1
+- instrucciones_test_parte2.txt - Guía completa de tests
+- RESUMEN_PARTE2.txt - Este archivo
+
+================================================================================
+INSTRUCCIONES DE TEST RÁPIDAS
+================================================================================
+
+ITEM 1: Test de funciones parse_packet y create_packet
+-------------------------------------------------------
+cd /Users/vicentemunoz/Downloads/Redes-5
+python3 test_ttl_parse_create.py
+
+Esperado: Todos los tests muestran "True"
+
+
+ITEMS 2-3: Test de TTL en funcionamiento
+-----------------------------------------
+
+SETUP (Ejecutar en 3 terminales):
+Terminal 1: python3 router.py 127.0.0.1 8881 rutas_R1_v2.txt
+Terminal 2: python3 router.py 127.0.0.1 8882 rutas_R2_v2.txt
+Terminal 3: python3 router.py 127.0.0.1 8883 rutas_R3_v2.txt
+
+PRUEBA (desde terminal 4):
+
+# TTL suficiente - debe llegar
+echo "127.0.0.1;8883;3;OK" | nc -u 127.0.0.1 8881
+
+# TTL insuficiente - NO debe llegar
+echo "127.0.0.1;8883;1;NO" | nc -u 127.0.0.1 8881
+
+OBSERVACIONES ESPERADAS:
+- Con TTL=3: R3 muestra "OK"
+- Con TTL=1: R2 descarta con mensaje "TTL 0", R3 no muestra nada
+
+================================================================================
+BENEFICIOS DE LA IMPLEMENTACIÓN
+================================================================================
+
+1. PREVENCIÓN DE LOOPS:
+   Los loops infinitos se convierten en loops finitos que se detienen
+   automáticamente cuando TTL llega a 0.
+
+2. PROTECCIÓN DE RECURSOS:
+   El sistema no se colapsa por paquetes que circulan indefinidamente.
+   CPU y ancho de banda se liberan después de TTL saltos.
+
+3. DETECCIÓN DE PROBLEMAS:
+   Los mensajes "TTL 0" indican problemas de configuración o rutas
+   sub-óptimas en la red.
+
+4. COMPATIBILIDAD CON REDES REALES:
+   El comportamiento es similar al TTL en IP real, facilitando la
+   comprensión de redes reales.
+
+5. DEBUGGING:
+   El TTL permite rastrear cuántos saltos ha dado un paquete, útil
+   para debugging y análisis de rutas.
+
+================================================================================
+LIMITACIONES Y CONSIDERACIONES
+================================================================================
+
+1. TTL EN DESTINO:
+   Con la implementación actual, el router de destino también verifica
+   TTL > 0. Esto significa que TTL debe ser (saltos + 1), no solo saltos.
+
+2. NO HAY MENSAJE ICMP:
+   En IP real, cuando TTL expira, se envía un mensaje ICMP Time Exceeded
+   al origen. Nuestra implementación solo descarta el paquete.
+
+3. TTL FIJO:
+   No hay mecanismo para que el origen determine el TTL óptimo
+   automáticamente (como Path MTU Discovery).
+
+4. SIN TRACEROUTE:
+   No es posible implementar traceroute directamente ya que no enviamos
+   notificaciones cuando TTL expira.
+
+================================================================================
+COMPATIBILIDAD CON PARTE 1
+================================================================================
+
+IMPORTANTE: El nuevo formato con TTL NO es compatible con el formato antiguo.
+
+Formato antiguo: 127.0.0.1;8883;Hola
+Formato nuevo:   127.0.0.1;8883;5;Hola
+
+Si envías un paquete sin TTL al router actualizado, dará error al parsear.
+Todos los paquetes deben incluir el campo TTL ahora.
+
+Para testing mixto (Parte 1 y Parte 2), mantén dos versiones del código
+o crea un router que detecte automáticamente el formato.
+
+================================================================================
+CONCLUSIÓN
+================================================================================
+
+La implementación de TTL es exitosa y cumple con todos los objetivos:
+
+✓ Parse y create packet manejan el nuevo campo TTL
+✓ Los paquetes con TTL <= 0 se descartan correctamente
+✓ El TTL se decrementa en cada salto antes de forward
+✓ Los loops infinitos se previenen efectivamente
+✓ El comportamiento es similar al TTL en redes IP reales
+
+La red ahora es más robusta y puede manejar configuraciones incorrectas
+sin colapsar, cumpliendo con el objetivo principal de la Parte 2.
+
+================================================================================
+

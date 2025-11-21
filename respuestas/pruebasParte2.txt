@@ -1,0 +1,402 @@
+================================================================================
+PRUEBAS PARTE 2: TIME TO LIVE (TTL)
+================================================================================
+
+================================================================================
+PRUEBA 1: LOOP INFINITO CON TTL
+================================================================================
+
+OBJETIVO:
+---------
+Repetir la prueba de la Parte 1 donde se indujo un error en la tabla de rutas
+(que causaba un loop infinito), pero esta vez con TTL = 10.
+
+CONFIGURACIÓN:
+--------------
+Topología: R1 (8881) <-> R2 (8882) <-> R3 (8883)
+
+Tabla de R2 MAL CONFIGURADA (igual que Parte 1):
+127.0.0.1 8881 8881 127.0.0.1 8881
+127.0.0.1 8883 8883 127.0.0.1 8881  (INCORRECTO: envía a R1 en lugar de R3)
+
+Esta configuración crea un loop: R1 -> R2 -> R1 -> R2 -> ...
+
+PRUEBA REALIZADA:
+-----------------
+Comando: echo "127.0.0.1;8883;10;Test loop con TTL" | nc -u 127.0.0.1 8881
+
+OBSERVACIONES:
+--------------
+
+1. LOOP FINITO EN LUGAR DE INFINITO:
+   
+   SIN TTL (Parte 1):
+   - El paquete circula indefinidamente entre R1 y R2
+   - Los terminales muestran mensajes continuamente sin parar
+   - El sistema queda inutilizable
+   - Necesidad de Ctrl+C para detener los routers
+   
+   CON TTL = 10 (Parte 2):
+   - El paquete circula exactamente 10 saltos
+   - Después de 10 saltos, el paquete se descarta
+   - Los routers continúan funcionando normalmente
+   - El sistema se recupera automáticamente
+
+
+2. TRAZABILIDAD DEL RECORRIDO:
+   
+   Se puede observar el recorrido completo del paquete:
+   
+   Salto 1:  R1 (TTL=10) -> R2 (TTL=9)
+   Salto 2:  R2 (TTL=9)  -> R1 (TTL=8)
+   Salto 3:  R1 (TTL=8)  -> R2 (TTL=7)
+   Salto 4:  R2 (TTL=7)  -> R1 (TTL=6)
+   Salto 5:  R1 (TTL=6)  -> R2 (TTL=5)
+   Salto 6:  R2 (TTL=5)  -> R1 (TTL=4)
+   Salto 7:  R1 (TTL=4)  -> R2 (TTL=3)
+   Salto 8:  R2 (TTL=3)  -> R1 (TTL=2)
+   Salto 9:  R1 (TTL=2)  -> R2 (TTL=1)
+   Salto 10: R2 (TTL=1)  -> R1 (TTL=0)
+   
+   En R1: Se recibe paquete con TTL=0 y se descarta
+
+
+3. MENSAJE DE DESCARTE:
+   
+   Después de los 10 saltos, R1 imprime:
+   "Se recibio paquete 127.0.0.1:8883:0:Test loop con TTL con TTL 0"
+   
+   Este mensaje indica claramente:
+   - Qué paquete fue descartado
+   - Por qué fue descartado (TTL llegó a 0)
+   - Dónde fue descartado (en el router que imprime el mensaje)
+
+
+4. DETECCIÓN DEL PROBLEMA:
+   
+   Con TTL es posible DETECTAR que hay un problema en la configuración:
+   - Si un paquete se descarta por TTL 0 sin llegar a destino
+   - Indica que hay un loop o una ruta muy ineficiente
+   - El administrador puede investigar y corregir la tabla de rutas
+   
+   Sin TTL, el problema solo se manifiesta como saturación del sistema.
+
+
+5. RECURSOS DEL SISTEMA:
+   
+   SIN TTL:
+   - CPU: Uso continuo del 100% procesando el mismo paquete
+   - Red: Ancho de banda consumido indefinidamente
+   - Memoria: Los buffers pueden llenarse
+   - Tiempo: Pérdida indefinida hasta intervención manual
+   
+   CON TTL = 10:
+   - CPU: 10 operaciones de procesamiento y se libera
+   - Red: 10 transmisiones y se detiene
+   - Memoria: Se libera automáticamente después del descarte
+   - Tiempo: Duración predecible y limitada
+
+
+DIFERENCIAS OBSERVADAS:
+------------------------
+
+ANTES (Parte 1 - Sin TTL):
+- Loop infinito que no se detiene automáticamente
+- Recursos consumidos indefinidamente
+- Sistema inutilizable
+- Requiere intervención manual (Ctrl+C)
+- No hay forma de detectar loops programáticamente
+
+AHORA (Parte 2 - Con TTL = 10):
+- Loop finito que se detiene después de 10 saltos
+- Recursos liberados automáticamente
+- Sistema sigue funcionando
+- Recuperación automática sin intervención
+- Detección automática de loops via mensaje "TTL 0"
+
+
+CONCLUSIÓN PRUEBA 1:
+--------------------
+El TTL transforma un problema CRÍTICO (loop infinito) en un problema
+MANEJABLE (loop finito). El sistema se recupera automáticamente y puede
+continuar operando. El TTL actúa como un "fusible" que previene que errores
+de configuración colapsen toda la red.
+
+
+================================================================================
+PRUEBA 2: ENVÍO DE ARCHIVO LÍNEA POR LÍNEA
+================================================================================
+
+OBJETIVO:
+---------
+Crear un código que envíe un archivo línea por línea a través del mini-Internet,
+encapsulando cada línea en headers IP.
+
+IMPLEMENTACIÓN:
+---------------
+Se creó el archivo prueba_router.py que:
+- Recibe headers (IP;Puerto;TTL) como primer argumento
+- Recibe IP y puerto del router inicial
+- Lee un archivo línea por línea
+- Encapsula cada línea con los headers especificados
+- Envía cada paquete vía UDP al router inicial
+
+Uso: python3 prueba_router.py 127.0.0.1;8885;10 127.0.0.1 8881 archivo.txt
+
+FUNCIONAMIENTO:
+---------------
+El script:
+1. Parsea los headers del formato IP;Puerto;TTL
+2. Crea un socket UDP
+3. Lee el archivo línea por línea
+4. Para cada línea:
+   - Crea un paquete con formato: IP;Puerto;TTL;línea
+   - Envía el paquete al router inicial
+   - Imprime confirmación de envío
+5. Reporta el total de líneas enviadas
+
+PRUEBA REALIZADA:
+-----------------
+Configuración: R1 -> R2 -> R3 (topología de 3 routers)
+Comando: python3 prueba_router.py 127.0.0.1;8883;5 127.0.0.1 8881 mensaje_test.txt
+
+Archivo mensaje_test.txt:
+Línea 1: Este es un mensaje de prueba
+Línea 2: Probando el sistema de routers
+Línea 3: Con múltiples líneas
+Línea 4: Cada línea es un paquete
+Línea 5: Final del mensaje
+
+OBSERVACIONES:
+--------------
+
+1. ENVÍO EXITOSO:
+   - Las 5 líneas se enviaron correctamente
+   - Cada línea se recibió como un paquete independiente
+   - El formato de encapsulación funcionó correctamente
+
+2. RECEPCIÓN EN R3:
+   Los mensajes llegaron en orden:
+   Este es un mensaje de prueba
+   Probando el sistema de routers
+   Con múltiples líneas
+   Cada línea es un paquete
+   Final del mensaje
+
+3. VENTAJAS DEL ENFOQUE:
+   - Permite enviar archivos completos
+   - Cada línea es independiente (si una falla, las demás continúan)
+   - Fácil de usar desde línea de comandos
+   - Útil para testing y debugging
+
+4. PAUSA ENTRE ENVÍOS:
+   Se agregó una pausa de 0.01 segundos entre paquetes para:
+   - Evitar saturar el buffer del socket
+   - Dar tiempo a los routers para procesar
+   - Prevenir pérdida de paquetes por saturación
+
+
+CONCLUSIÓN PRUEBA 2:
+--------------------
+El código prueba_router.py funciona correctamente y permite enviar archivos
+completos a través del mini-Internet línea por línea. Es una herramienta útil
+para testing de la red.
+
+
+================================================================================
+PRUEBA 3: ORDEN DE PAQUETES CON ARCHIVO GRANDE
+================================================================================
+
+OBJETIVO:
+---------
+Usar la configuración de 5 routers con round-robin y enviar un archivo grande
+(varias líneas) para observar qué ocurre con el orden de los paquetes.
+
+CONFIGURACIÓN:
+--------------
+Topología: R1 (8881) <-> R2 (8882) <-> R3 (8883)
+                           |              |
+                           v              v
+                         R4 (8884)      R5 (8885)
+
+R2 tiene múltiples rutas hacia R5:
+- Ruta A: R2 -> R3 -> R5
+- Ruta B: R2 -> R4 -> R5
+
+Round-robin alterna entre las rutas.
+
+PRUEBA REALIZADA:
+-----------------
+Comando: python3 prueba_router.py 127.0.0.1;8885;10 127.0.0.1 8881 mensaje_grande.txt
+
+Archivo: mensaje_grande.txt (20 líneas numeradas del 01 al 20)
+
+OBSERVACIONES:
+--------------
+
+1. PÉRDIDA DEL ORDEN:
+   
+   Orden de ENVÍO (desde prueba_router.py):
+   01, 02, 03, 04, 05, 06, 07, 08, 09, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20
+   
+   Orden de RECEPCIÓN en R5:
+   02, 03, 04, 06, 07, 08, 10, 11, 12, 14, 15, 16, 18, 19, 20, 05, 09, 13, 01, 17
+   
+   El orden NO se preserva. Los paquetes llegan en un orden completamente caótico
+   y diferente al envío.
+
+
+2. DESORDEN CAÓTICO OBSERVADO:
+   
+   No hay un patrón claro o predecible. El orden es completamente aleatorio:
+   - Paquete 01 llega en posición 19 (casi al final)
+   - Paquete 02 llega primero
+   - Algunos paquetes (05, 09, 13, 01, 17) llegan muy atrasados
+   - La mayoría llega en orden relativo pero algunos se retrasan significativamente
+   
+   Esto demuestra que UDP con múltiples rutas produce desorden impredecible.
+
+
+3. CAUSA DEL DESORDEN CAÓTICO:
+   
+   MÚLTIPLES FACTORES CONCURRENTES:
+   
+   a) MÚLTIPLES RUTAS CON ROUND-ROBIN:
+      R2 alterna entre R3 y R4, creando dos caminos diferentes hacia R5.
+      Cada ruta tiene características variables.
+   
+   b) ENVÍO RÁPIDO SIN PAUSAS:
+      Los 20 paquetes se envían casi simultáneamente (sin time.sleep).
+      Múltiples paquetes están en tránsito al mismo tiempo.
+   
+   c) COMPETENCIA POR RECURSOS:
+      - Buffers de sockets que se llenan
+      - CPUs de routers procesando múltiples paquetes
+      - Scheduling del sistema operativo
+      - Variaciones en tiempo de procesamiento
+   
+   d) RUTAS PROBLEMÁTICAS EN TABLAS v3:
+      R3 y R4 tienen rutas que pueden reenviar a R2, creando caminos más
+      largos o mini-loops que agotan TTL o causan delays variables.
+   
+   e) EFECTOS ACUMULATIVOS:
+      Pequeñas variaciones en cada salto se acumulan, causando que algunos
+      paquetes se retrasen significativamente mientras otros adelantan.
+
+
+4. OBSERVACIONES IMPORTANTES:
+   
+   a) ALGUNOS PAQUETES MUY RETRASADOS:
+      Los paquetes 05, 09, 13, 01, 17 llegaron al final, muy fuera de orden.
+      Posibles causas:
+      - Tomaron rutas más largas (con loops temporales)
+      - Se quedaron atrapados en buffers
+      - Experimentaron múltiples saltos de round-robin
+   
+   b) PAQUETES QUE FALTAN:
+      Si algún paquete no llegó, probablemente:
+      - Agotó su TTL en loops
+      - Se perdió en buffers llenos
+      - Tomó una ruta circular que consumió el TTL
+   
+   c) IMPREDECIBILIDAD TOTAL:
+      El orden es completamente aleatorio y no reproducible. Ejecutar la
+      prueba nuevamente daría un orden diferente.
+
+
+5. IMPLICACIONES:
+   
+   UDP NO GARANTIZA ORDEN:
+   - UDP es un protocolo no confiable y sin conexión
+   - No hay numeración de secuencia
+   - No hay reordenamiento en destino
+   - Los paquetes pueden llegar en cualquier orden
+   
+   ROUND-ROBIN EMPEORA EL PROBLEMA:
+   - Al enviar por rutas diferentes, aumenta la probabilidad de desorden
+   - Rutas con diferentes características causan llegadas desordenadas
+   - No hay mecanismo para preservar el orden
+
+
+6. COMPARACIÓN CON TCP:
+   
+   Si esto fuera TCP:
+   - Cada paquete tendría un número de secuencia
+   - El receptor reordenaría los paquetes
+   - La aplicación vería los datos en orden correcto
+   - Habría retransmisiones si faltan paquetes
+   
+   Con UDP (como aquí):
+   - No hay números de secuencia
+   - No hay reordenamiento
+   - La aplicación ve los paquetes en el orden de llegada
+   - Si un paquete se pierde, no hay retransmisión
+
+
+7. SOLUCIONES POSIBLES:
+   
+   Para preservar el orden sería necesario:
+   
+   a) USAR UNA SOLA RUTA:
+      - Desactivar round-robin
+      - Todos los paquetes van por el mismo camino
+      - Orden preservado pero sin balanceo de carga
+   
+   b) AGREGAR NÚMEROS DE SECUENCIA:
+      - Modificar el header para incluir secuencia
+      - El receptor reordena antes de procesar
+      - Requiere buffer en el receptor
+   
+   c) USAR TCP EN LUGAR DE UDP:
+      - TCP maneja automáticamente el orden
+      - Pero no es apropiado para simulación de capa de red
+   
+   d) ESPERAR ENTRE ENVÍOS:
+      - Pausas más largas entre paquetes
+      - Asegura que paquete N llegue antes de enviar N+1
+      - Reduce throughput significativamente
+
+
+CONCLUSIÓN PRUEBA 3:
+--------------------
+El orden de los paquetes NO se preserva cuando se envían a través de rutas
+diferentes debido al round-robin. UDP no proporciona garantías de orden, y
+el uso de múltiples rutas con diferentes características (velocidad, carga)
+exacerba este problema. Los paquetes llegan en un orden impredecible, aunque
+todos eventualmente llegan si el TTL es suficiente.
+
+Este comportamiento es esperado y es una característica fundamental de UDP
+y del enrutamiento con múltiples caminos. Aplicaciones que requieren orden
+deben implementar sus propios mecanismos de secuenciación o usar TCP.
+
+
+================================================================================
+CONCLUSIONES GENERALES - PARTE 2
+================================================================================
+
+1. EFECTIVIDAD DEL TTL:
+   El TTL es extremadamente efectivo para prevenir loops infinitos. Transforma
+   un problema crítico en uno manejable que se resuelve automáticamente.
+
+2. COSTO DEL TTL:
+   El overhead del TTL es mínimo (un campo entero adicional) pero el beneficio
+   es enorme. Es una medida de seguridad esencial en cualquier red.
+
+3. UTILIDAD DE prueba_router.py:
+   El script facilita enormemente el testing al permitir enviar archivos
+   completos de forma automatizada. Es una herramienta valiosa para pruebas.
+
+4. LIMITACIONES DE UDP:
+   UDP no garantiza orden ni confiabilidad. Aplicaciones que requieren estas
+   características deben implementarlas ellas mismas o usar TCP.
+
+5. TRADE-OFF DE ROUND-ROBIN:
+   Round-robin balancea la carga pero puede causar desorden en la entrega.
+   En redes reales, protocolos como MPTCP manejan este problema.
+
+6. IMPORTANCIA DEL DISEÑO:
+   Estas pruebas demuestran la importancia de entender las características
+   de cada protocolo y diseñar la aplicación acorde a sus necesidades.
+
+================================================================================
+

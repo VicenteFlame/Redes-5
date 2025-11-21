@@ -1,0 +1,314 @@
+================================================================================
+INSTRUCCIONES PARA EJECUTAR PRUEBAS PARTE 2
+================================================================================
+
+================================================================================
+PRUEBA 1: LOOP CON TTL
+================================================================================
+
+OBJETIVO:
+---------
+Repetir la prueba de loop infinito de la Parte 1, pero con TTL = 10 para
+observar cómo el TTL previene el loop infinito.
+
+PASO 1: Modificar la tabla de rutas de R2 para crear el loop
+--------------------------------------------------------------
+
+Editar el archivo rutas_R2_v2.txt y cambiar su contenido a:
+
+127.0.0.1 8881 8881 127.0.0.1 8881
+127.0.0.1 8883 8883 127.0.0.1 8881
+
+(La segunda línea está mal configurada: envía a R1 en lugar de a R3)
+
+PASO 2: Ejecutar los 3 routers
+--------------------------------
+
+Terminal 1 - R1:
+cd /Users/vicentemunoz/Downloads/Redes-5
+python3 router.py 127.0.0.1 8881 rutas_R1_v2.txt
+
+Terminal 2 - R2 (con tabla mal configurada):
+python3 router.py 127.0.0.1 8882 rutas_R2_v2.txt
+
+Terminal 3 - R3:
+python3 router.py 127.0.0.1 8883 rutas_R3_v2.txt
+
+PASO 3: Enviar paquete con TTL = 10
+------------------------------------
+
+Terminal 4:
+echo "127.0.0.1;8883;10;Test loop con TTL" | nc -u 127.0.0.1 8881
+
+RESULTADO ESPERADO:
+-------------------
+
+El paquete circulará entre R1 y R2 exactamente 10 veces, decrementando el
+TTL en cada salto:
+
+R1 (TTL=10) -> R2 (TTL=9) -> R1 (TTL=8) -> R2 (TTL=7) -> R1 (TTL=6) ->
+R2 (TTL=5) -> R1 (TTL=4) -> R2 (TTL=3) -> R1 (TTL=2) -> R2 (TTL=1) ->
+R1 (TTL=0)
+
+En R1 (después de recibir el paquete con TTL=0):
+"Se recibio paquete 127.0.0.1:8883:0:Test loop con TTL con TTL 0"
+
+El loop se detiene automáticamente.
+
+OBSERVACIONES:
+--------------
+✓ El loop NO es infinito (a diferencia de la Parte 1 sin TTL)
+✓ El paquete se descarta después de 10 saltos
+✓ Los routers continúan funcionando normalmente
+✓ No se requiere intervención manual (Ctrl+C)
+
+PASO 4: Restaurar la tabla de R2
+----------------------------------
+
+Después de la prueba, restaurar rutas_R2_v2.txt a su configuración correcta:
+
+127.0.0.1 8881 8881 127.0.0.1 8881
+127.0.0.1 8883 8883 127.0.0.1 8883
+
+
+================================================================================
+PRUEBA 2: ENVÍO DE ARCHIVO CON prueba_router.py
+================================================================================
+
+OBJETIVO:
+---------
+Usar el script prueba_router.py para enviar un archivo línea por línea
+a través del mini-Internet.
+
+PASO 1: Ejecutar los routers
+-----------------------------
+
+Terminal 1 - R1:
+cd /Users/vicentemunoz/Downloads/Redes-5
+python3 router.py 127.0.0.1 8881 rutas_R1_v2.txt
+
+Terminal 2 - R2:
+python3 router.py 127.0.0.1 8882 rutas_R2_v2.txt
+
+Terminal 3 - R3:
+python3 router.py 127.0.0.1 8883 rutas_R3_v2.txt
+
+PASO 2: Enviar archivo de prueba
+---------------------------------
+
+Terminal 4:
+python3 prueba_router.py 127.0.0.1;8883;5 127.0.0.1 8881 mensaje_test.txt
+
+Formato del comando:
+python3 prueba_router.py [IP_destino];[Puerto_destino];[TTL] [IP_router_inicial] [Puerto_router_inicial] [archivo]
+
+RESULTADO ESPERADO:
+-------------------
+
+En Terminal 4 (prueba_router.py):
+======================================================================
+ENVIANDO ARCHIVO A TRAVÉS DEL MINI-INTERNET
+======================================================================
+Destino final: 127.0.0.1:8883
+TTL inicial: 5
+Router inicial: 127.0.0.1:8881
+Archivo de entrada: mensaje_test.txt
+----------------------------------------------------------------------
+
+Línea 1: Este es un mensaje de prueba
+Línea 2: Probando el sistema de routers
+Línea 3: Con múltiples líneas
+Línea 4: Cada línea es un paquete
+Línea 5: Final del mensaje
+
+----------------------------------------------------------------------
+Envío completado: 5 líneas enviadas
+======================================================================
+
+En Terminal 3 (R3):
+Este es un mensaje de prueba
+Probando el sistema de routers
+Con múltiples líneas
+Cada línea es un paquete
+Final del mensaje
+
+VERIFICACIÓN:
+-------------
+✓ Las 5 líneas se envían correctamente
+✓ Cada línea llega a R3 como un paquete independiente
+✓ El formato de encapsulación funciona
+✓ El TTL es suficiente (3 saltos requieren TTL >= 3)
+
+
+================================================================================
+PRUEBA 3: ORDEN DE PAQUETES CON ARCHIVO GRANDE Y ROUND-ROBIN
+================================================================================
+
+OBJETIVO:
+---------
+Enviar un archivo grande a través de la red de 5 routers con round-robin
+y observar el orden de llegada de los paquetes.
+
+PASO 1: Ejecutar los 5 routers
+-------------------------------
+
+Terminal 1 - R1:
+cd /Users/vicentemunoz/Downloads/Redes-5
+python3 router.py 127.0.0.1 8881 rutas_R1_v3.txt
+
+Terminal 2 - R2:
+python3 router.py 127.0.0.1 8882 rutas_R2_v3.txt
+
+Terminal 3 - R3:
+python3 router.py 127.0.0.1 8883 rutas_R3_v3.txt
+
+Terminal 4 - R4:
+python3 router.py 127.0.0.1 8884 rutas_R4_v3.txt
+
+Terminal 5 - R5:
+python3 router.py 127.0.0.1 8885 rutas_R5_v3.txt
+
+PASO 2: Enviar archivo grande
+------------------------------
+
+Terminal 6:
+python3 prueba_router.py 127.0.0.1;8885;10 127.0.0.1 8881 mensaje_grande.txt
+
+OBSERVACIÓN DEL ORDEN:
+----------------------
+
+En Terminal 6 (envío):
+Las líneas se envían en orden: 01, 02, 03, 04, 05, ..., 20
+
+En Terminal 5 (R5 - recepción):
+Las líneas PUEDEN llegar desordenadas, por ejemplo:
+01, 03, 02, 05, 04, 07, 06, 09, 08, ...
+
+RAZÓN DEL DESORDEN:
+-------------------
+
+1. R2 tiene múltiples rutas hacia R5:
+   - Ruta A: R2 -> R3 -> R5
+   - Ruta B: R2 -> R4 -> R5
+
+2. Round-robin alterna entre rutas:
+   - Paquete impar (01, 03, 05, ...) va por ruta A
+   - Paquete par (02, 04, 06, ...) va por ruta B
+
+3. Las rutas pueden tener velocidades diferentes:
+   - Una ruta puede ser más rápida que la otra
+   - Los paquetes por la ruta rápida adelantan a los de la ruta lenta
+
+4. UDP no garantiza orden:
+   - No hay números de secuencia
+   - No hay reordenamiento en destino
+   - Los paquetes llegan en el orden que llegan
+
+VERIFICACIÓN:
+-------------
+✓ Todas las 20 líneas llegan a R5
+✓ El orden de llegada es diferente al orden de envío
+✓ El patrón de desorden es predecible (relacionado con round-robin)
+✓ UDP no preserva el orden cuando hay múltiples rutas
+
+
+================================================================================
+PRUEBA ADICIONAL: ENVÍO DESDE STDIN
+================================================================================
+
+OBJETIVO:
+---------
+Demostrar que prueba_router.py también puede leer desde stdin en lugar de
+un archivo.
+
+PASO 1: Ejecutar routers (igual que Prueba 2)
+
+PASO 2: Enviar desde stdin
+---------------------------
+
+Terminal 4:
+python3 prueba_router.py 127.0.0.1;8883;5 127.0.0.1 8881
+
+(No se especifica archivo, por lo que lee de stdin)
+
+Luego escribir líneas y presionar Enter después de cada una:
+Primera línea interactiva
+Segunda línea de prueba
+Tercera línea
+
+Presionar Ctrl+D para terminar
+
+RESULTADO:
+----------
+Cada línea se envía cuando presionas Enter, y R3 las muestra en tiempo real.
+
+Útil para testing interactivo y debugging.
+
+
+================================================================================
+COMANDOS RÁPIDOS DE REFERENCIA
+================================================================================
+
+ENVIAR UN ARCHIVO:
+------------------
+python3 prueba_router.py 127.0.0.1;8885;10 127.0.0.1 8881 mensaje_grande.txt
+
+ENVIAR DESDE STDIN:
+-------------------
+python3 prueba_router.py 127.0.0.1;8883;5 127.0.0.1 8881
+
+ENVIAR CON PIPE:
+----------------
+echo "Mensaje único" | python3 prueba_router.py 127.0.0.1;8883;5 127.0.0.1 8881
+
+ENVIAR MÚLTIPLES LÍNEAS:
+-------------------------
+cat archivo.txt | python3 prueba_router.py 127.0.0.1;8885;10 127.0.0.1 8881
+
+
+================================================================================
+FORMATO DEL COMANDO prueba_router.py
+================================================================================
+
+Sintaxis:
+python3 prueba_router.py headers IP_router_inicial puerto_router_inicial [archivo]
+
+Donde:
+- headers: IP_destino;Puerto_destino;TTL (separado por punto y coma)
+- IP_router_inicial: IP del primer router al que se envía
+- puerto_router_inicial: Puerto del primer router
+- archivo: (opcional) Archivo a enviar. Si no se provee, lee desde stdin
+
+Ejemplos:
+
+# Con archivo
+python3 prueba_router.py 127.0.0.1;8885;10 127.0.0.1 8881 datos.txt
+
+# Sin archivo (stdin)
+python3 prueba_router.py 127.0.0.1;8885;10 127.0.0.1 8881
+
+# TTL diferente
+python3 prueba_router.py 127.0.0.1;8883;3 127.0.0.1 8881 mensaje.txt
+
+
+================================================================================
+TROUBLESHOOTING
+================================================================================
+
+PROBLEMA: "Formato de paquete inválido"
+SOLUCIÓN: Asegúrate de usar punto y coma (;) no comas en los headers
+
+PROBLEMA: "Se recibio paquete ... con TTL 0" y el mensaje no llega
+SOLUCIÓN: Aumenta el TTL. Debe ser mayor que el número de saltos.
+
+PROBLEMA: Archivo no se encuentra
+SOLUCIÓN: Verifica la ruta del archivo o usa ruta absoluta
+
+PROBLEMA: Los paquetes llegan desordenados
+SOLUCIÓN: Es comportamiento normal de UDP con múltiples rutas. No es un error.
+
+PROBLEMA: Puerto ocupado al iniciar router
+SOLUCIÓN: lsof -i :PUERTO y kill -9 <PID>
+
+================================================================================
+

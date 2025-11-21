@@ -1,0 +1,250 @@
+================================================================================
+INSTRUCCIONES DE TEST - ITEM 9: ROUTER DEFAULT
+================================================================================
+
+================================================================================
+CONCEPTO
+================================================================================
+
+El router default (127.0.0.1:7000) recibe todos los paquetes que no tienen
+una ruta específica en la red. Esto simula el "resto del Internet".
+
+La ruta default se agrega como ÚLTIMA LÍNEA en cada tabla de rutas:
+127.0.0.1 0 65535 127.0.0.1 7000
+
+================================================================================
+CONFIGURACIÓN DEL TEST
+================================================================================
+
+PASO 1: Ejecutar los routers con las nuevas tablas (v5)
+---------------------------------------------------------
+
+Terminal 1 - Router R1:
+cd /Users/vicentemunoz/Downloads/Redes-5
+python3 router.py 127.0.0.1 8881 rutas_R1_v5.txt
+
+Terminal 2 - Router R2:
+cd /Users/vicentemunoz/Downloads/Redes-5
+python3 router.py 127.0.0.1 8882 rutas_R2_v5.txt
+
+Terminal 3 - Router R3:
+cd /Users/vicentemunoz/Downloads/Redes-5
+python3 router.py 127.0.0.1 8883 rutas_R3_v5.txt
+
+Terminal 4 - Router R4:
+cd /Users/vicentemunoz/Downloads/Redes-5
+python3 router.py 127.0.0.1 8884 rutas_R4_v5.txt
+
+Terminal 5 - Router R5:
+cd /Users/vicentemunoz/Downloads/Redes-5
+python3 router.py 127.0.0.1 8885 rutas_R5_v5.txt
+
+Terminal 6 - Router Default (NUEVO):
+cd /Users/vicentemunoz/Downloads/Redes-5
+python3 router.py 127.0.0.1 7000 rutas_DEFAULT_v5.txt
+
+Deberías ver 6 routers ejecutándose.
+
+================================================================================
+TEST 1: Verificar que rutas específicas siguen funcionando
+================================================================================
+
+Objetivo: Asegurar que los paquetes con destinos dentro de la red no son
+         afectados por la ruta default.
+
+PRUEBA:
+-------
+Terminal 7:
+echo "127.0.0.1;8885;Hola R5 desde R1" | nc -u 127.0.0.1 8881
+
+RESULTADO ESPERADO:
+-------------------
+Terminal 1 (R1): redirigiendo paquete 127.0.0.1:8885:Hola R5 desde R1 con destino final 127.0.0.1:8885 desde 127.0.0.1:8881 hacia 127.0.0.1:8882
+
+Terminal 2 (R2): redirigiendo paquete ... hacia 127.0.0.1:8883 (o 8884 según round-robin)
+
+Terminal 3 o 4 (R3/R4): redirigiendo paquete ... hacia 127.0.0.1:8885
+
+Terminal 5 (R5): Hola R5 desde R1
+
+Terminal 6 (Default): (NO recibe nada)
+
+✓ CORRECTO: El paquete sigue su ruta normal, el router default no interviene.
+
+
+================================================================================
+TEST 2: Paquete fuera de la red desde R1
+================================================================================
+
+Objetivo: Verificar que paquetes con destinos fuera de la red son enviados
+         al router default.
+
+PRUEBA:
+-------
+Terminal 7:
+echo "127.0.0.1;9999;Mensaje al mundo exterior" | nc -u 127.0.0.1 8881
+
+RESULTADO ESPERADO:
+-------------------
+Terminal 1 (R1):
+redirigiendo paquete 127.0.0.1:9999:Mensaje al mundo exterior con destino final 127.0.0.1:9999 desde 127.0.0.1:8881 hacia 127.0.0.1:7000
+
+Terminal 6 (Default):
+Mensaje al mundo exterior
+
+✓ CORRECTO: El paquete es enviado al router default porque el puerto 9999
+no tiene ruta específica.
+
+
+================================================================================
+TEST 3: Paquetes fuera de la red desde diferentes routers
+================================================================================
+
+Objetivo: Verificar que TODOS los routers pueden enviar al router default.
+
+PRUEBAS:
+--------
+# Desde R2
+echo "127.0.0.1;10000;Desde R2 al exterior" | nc -u 127.0.0.1 8882
+
+# Desde R3
+echo "127.0.0.1;6000;Desde R3 al exterior" | nc -u 127.0.0.1 8883
+
+# Desde R4
+echo "127.0.0.1;5000;Desde R4 al exterior" | nc -u 127.0.0.1 8884
+
+# Desde R5
+echo "127.0.0.1;12000;Desde R5 al exterior" | nc -u 127.0.0.1 8885
+
+RESULTADO ESPERADO:
+-------------------
+Cada router debe:
+1. Identificar que el destino no tiene ruta específica
+2. Usar la ruta default (última línea de su tabla)
+3. Reenviar el paquete a 127.0.0.1:7000
+
+El router default debe recibir y mostrar los 4 mensajes:
+- Desde R2 al exterior
+- Desde R3 al exterior
+- Desde R4 al exterior
+- Desde R5 al exterior
+
+✓ CORRECTO: Todos los routers pueden acceder al router default.
+
+
+================================================================================
+TEST 4: Múltiples paquetes, algunos dentro y otros fuera de la red
+================================================================================
+
+Objetivo: Verificar que el enrutamiento distingue correctamente entre
+         destinos dentro y fuera de la red.
+
+PRUEBAS:
+--------
+echo "127.0.0.1;8882;Normal - a R2" | nc -u 127.0.0.1 8881
+echo "127.0.0.1;9000;Fuera - al default" | nc -u 127.0.0.1 8881
+echo "127.0.0.1;8883;Normal - a R3" | nc -u 127.0.0.1 8881
+echo "127.0.0.1;11000;Fuera - al default" | nc -u 127.0.0.1 8881
+echo "127.0.0.1;8884;Normal - a R4" | nc -u 127.0.0.1 8881
+echo "127.0.0.1;7500;Fuera - al default" | nc -u 127.0.0.1 8881
+
+RESULTADO ESPERADO:
+-------------------
+Paquetes a puertos 8882, 8883, 8884:
+- Siguen rutas normales
+- Llegan a R2, R3, R4 respectivamente
+- El router default NO los recibe
+
+Paquetes a puertos 9000, 11000, 7500:
+- Van al router default
+- El router default muestra sus mensajes
+
+✓ CORRECTO: El router distingue entre rutas específicas y ruta default.
+
+
+================================================================================
+TEST 5: Verificar posición de ruta default (Prueba de concepto)
+================================================================================
+
+Objetivo: Demostrar que la posición de la ruta default es crítica.
+
+EXPERIMENTO (NO HACER EN PRODUCCIÓN):
+--------------------------------------
+1. Copia rutas_R1_v5.txt a rutas_R1_test.txt
+2. En rutas_R1_test.txt, INVIERTE el orden (pon la ruta default primero):
+   
+   # INCORRECTO - NO USAR
+   127.0.0.1 0 65535 127.0.0.1 7000
+   127.0.0.1 8882 8885 127.0.0.1 8882
+
+3. Ejecuta R1 con esta tabla:
+   python3 router.py 127.0.0.1 8881 rutas_R1_test.txt
+
+4. Intenta enviar un paquete normal:
+   echo "127.0.0.1;8883;Intento a R3" | nc -u 127.0.0.1 8881
+
+RESULTADO ESPERADO (INCORRECTO):
+---------------------------------
+El paquete iría al router default en lugar de a R3, porque la ruta default
+se evalúa PRIMERO y captura TODO.
+
+LECCIÓN:
+--------
+La ruta default SIEMPRE debe ir al FINAL de la tabla porque:
+- Las tablas se procesan en orden (línea por línea)
+- Se usa la PRIMERA ruta que coincide
+- La ruta default coincide con TODO
+- Si está primera, nunca se evalúan las rutas específicas
+
+
+================================================================================
+TEST 6: Puerto del router default (7000) como destino específico
+================================================================================
+
+Objetivo: Verificar comportamiento cuando se envía explícitamente al puerto
+         7000 (que es el puerto del router default).
+
+PRUEBA:
+-------
+echo "127.0.0.1;7000;Mensaje directo al puerto 7000" | nc -u 127.0.0.1 8881
+
+RESULTADO ESPERADO:
+-------------------
+- R1 consulta su tabla
+- El puerto 7000 está en el rango [0, 65535] de la ruta default
+- PERO, antes de llegar a esa línea, NO hay ruta específica para 7000
+- Por lo tanto, se usa la ruta default
+- El paquete llega al router default
+
+Terminal 6 (Default):
+Mensaje directo al puerto 7000
+
+✓ CORRECTO: El puerto del router default (7000) también es accesible a
+través de la ruta default.
+
+
+================================================================================
+RESUMEN DE RESULTADOS ESPERADOS
+================================================================================
+
+✓ Paquetes a puertos 8881-8885: Siguen rutas específicas normales
+✓ Paquetes a otros puertos: Van al router default (127.0.0.1:7000)
+✓ La ruta default está al FINAL de cada tabla
+✓ Todos los routers pueden enviar al router default
+✓ El router default recibe y muestra los mensajes correctamente
+✓ Si la ruta default estuviera al principio, capturaría todo (incorrecto)
+
+
+================================================================================
+LIMPIEZA
+================================================================================
+
+Para detener todos los routers:
+- Presiona Ctrl+C en cada terminal (1-6)
+
+Si algún puerto queda ocupado:
+lsof -i :8881   # Ver qué está usando el puerto
+kill -9 <PID>   # Matar el proceso
+
+================================================================================
+

@@ -1,0 +1,307 @@
+================================================================================
+INSTRUCCIONES DE TEST - PARTE 2: TIME TO LIVE (TTL)
+================================================================================
+
+La Parte 2 agrega el campo TTL (Time To Live) al header de los paquetes para
+prevenir loops infinitos. El nuevo formato es:
+
+[Dirección IP];[Puerto];[TTL];[mensaje]
+
+================================================================================
+ITEM 1: TEST DE parse_packet Y create_packet CON TTL
+================================================================================
+
+OBJETIVO:
+---------
+Verificar que las funciones parse_packet y create_packet pueden manejar
+correctamente el nuevo campo TTL.
+
+EJECUCIÓN:
+----------
+cd /Users/vicentemunoz/Downloads/Redes-5
+python3 test_ttl_parse_create.py
+
+RESULTADO ESPERADO:
+-------------------
+Test Parte 2 - Item 1: parse_packet y create_packet con TTL
+======================================================================
+
+IP_packet_v1: b'127.0.0.1;8881;4;hola'
+Parsed packet: {'dest_ip': '127.0.0.1', 'dest_port': 8881, 'ttl': 4, 'data': 'hola'}
+IP_packet_v2: b'127.0.0.1;8881;4;hola'
+
+IP_packet_v1 == IP_packet_v2 ? True
+
+Tests adicionales:
+----------------------------------------------------------------------
+Test 2 - TTL 10: True
+  TTL extraído: 10
+Test 3 - TTL 1: True
+  TTL extraído: 1
+Test 4 - TTL 255: True
+  TTL extraído: 255
+Test 5 - Mensaje con punto y coma: True
+  Mensaje extraído: Mensaje con; punto y coma
+
+Todos los tests deberían mostrar True
+
+Verificación de estructura del paquete parseado:
+  - dest_ip: 127.0.0.1
+  - dest_port: 8881
+  - ttl: 4
+  - data: hola
+
+VERIFICACIÓN:
+-------------
+✓ Todos los tests muestran True
+✓ El TTL se extrae correctamente del paquete
+✓ El paquete reconstruido es idéntico al original
+✓ Funciona con diferentes valores de TTL (1 a 255)
+
+
+================================================================================
+ITEM 2 Y 3: TEST DE TTL EN FUNCIONAMIENTO
+================================================================================
+
+OBJETIVO:
+---------
+Verificar que:
+- Los paquetes con TTL 0 se descartan correctamente
+- El TTL se decrementa en cada salto
+- Los paquetes que llegan a TTL 0 durante el tránsito se descartan
+
+================================================================================
+TEST 1: Paquete con TTL suficiente (debe llegar)
+================================================================================
+
+TOPOLOGÍA:
+----------
+R1 (8881) <-> R2 (8882) <-> R3 (8883)
+
+SETUP:
+------
+Terminal 1 - R1:
+cd /Users/vicentemunoz/Downloads/Redes-5
+python3 router.py 127.0.0.1 8881 rutas_R1_v2.txt
+
+Terminal 2 - R2:
+python3 router.py 127.0.0.1 8882 rutas_R2_v2.txt
+
+Terminal 3 - R3:
+python3 router.py 127.0.0.1 8883 rutas_R3_v2.txt
+
+PRUEBA:
+-------
+Terminal 4:
+echo "127.0.0.1;8883;3;Hola R3 con TTL 3" | nc -u 127.0.0.1 8881
+
+RESULTADO ESPERADO:
+-------------------
+Terminal 1 (R1):
+redirigiendo paquete 127.0.0.1:8883:3:Hola R3 con TTL 3 con destino final 127.0.0.1:8883 desde 127.0.0.1:8881 hacia 127.0.0.1:8882
+
+Terminal 2 (R2):
+redirigiendo paquete 127.0.0.1:8883:2:Hola R3 con TTL 3 con destino final 127.0.0.1:8883 desde 127.0.0.1:8882 hacia 127.0.0.1:8883
+(Nota: El TTL se decrementó a 2)
+
+Terminal 3 (R3):
+Hola R3 con TTL 3
+(El mensaje llega exitosamente)
+
+VERIFICACIÓN:
+-------------
+✓ R1 recibe paquete con TTL 3 y lo reenvía con TTL 2
+✓ R2 recibe paquete con TTL 2 y lo reenvía con TTL 1
+✓ R3 recibe paquete con TTL 1 y muestra el mensaje
+✓ El TTL se decrementa en cada salto
+
+
+================================================================================
+TEST 2: Paquete con TTL insuficiente (NO debe llegar)
+================================================================================
+
+OBJETIVO:
+---------
+Verificar que un paquete con TTL insuficiente se descarta antes de llegar
+a su destino.
+
+SETUP:
+------
+Misma configuración del Test 1 (R1, R2, R3 ejecutándose)
+
+PRUEBA:
+-------
+Terminal 4:
+echo "127.0.0.1;8883;1;No debe llegar" | nc -u 127.0.0.1 8881
+
+ANÁLISIS DEL TTL:
+-----------------
+Ruta: R1 -> R2 -> R3 (2 saltos)
+TTL inicial: 1
+
+- R1 recibe con TTL=1, decrementa a TTL=0, reenvía a R2
+- R2 recibe con TTL=0, DESCARTA el paquete
+- R3 NUNCA recibe el mensaje
+
+RESULTADO ESPERADO:
+-------------------
+Terminal 1 (R1):
+redirigiendo paquete 127.0.0.1:8883:1:No debe llegar con destino final 127.0.0.1:8883 desde 127.0.0.1:8881 hacia 127.0.0.1:8882
+
+Terminal 2 (R2):
+Se recibio paquete 127.0.0.1:8883:0:No debe llegar con TTL 0
+(El paquete se descarta aquí)
+
+Terminal 3 (R3):
+(No muestra nada - el paquete nunca llegó)
+
+VERIFICACIÓN:
+-------------
+✓ R1 recibe con TTL 1 y reenvía con TTL 0
+✓ R2 recibe con TTL 0 y descarta el paquete
+✓ R3 no recibe nada (el paquete fue descartado por R2)
+✓ El mensaje de descarte se imprime correctamente
+
+
+================================================================================
+TEST 3: Paquete con TTL exacto (límite)
+================================================================================
+
+OBJETIVO:
+---------
+Verificar el comportamiento cuando el TTL es exactamente el número de saltos.
+
+SETUP:
+------
+Misma configuración (R1, R2, R3)
+
+PRUEBA:
+-------
+Terminal 4:
+echo "127.0.0.1;8883;2;Justo suficiente" | nc -u 127.0.0.1 8881
+
+ANÁLISIS DEL TTL:
+-----------------
+Ruta: R1 -> R2 -> R3 (2 saltos)
+TTL inicial: 2
+
+- R1 recibe con TTL=2, decrementa a TTL=1, reenvía a R2
+- R2 recibe con TTL=1, decrementa a TTL=0, reenvía a R3
+- R3 recibe con TTL=0... ¿se procesa o se descarta?
+
+RESULTADO ESPERADO:
+-------------------
+Terminal 1 (R1):
+redirigiendo paquete 127.0.0.1:8883:2:Justo suficiente con destino final 127.0.0.1:8883 desde 127.0.0.1:8881 hacia 127.0.0.1:8882
+
+Terminal 2 (R2):
+redirigiendo paquete 127.0.0.1:8883:1:Justo suficiente con destino final 127.0.0.1:8883 desde 127.0.0.1:8882 hacia 127.0.0.1:8883
+
+Terminal 3 (R3):
+Se recibio paquete 127.0.0.1:8883:0:Justo suficiente con TTL 0
+(El paquete se descarta en el destino final)
+
+OBSERVACIÓN IMPORTANTE:
+-----------------------
+Con la implementación actual, si el TTL llega a 0 en el router de DESTINO,
+el paquete se descarta. Esto significa que para llegar al destino, el TTL
+debe ser al menos (número de saltos + 1).
+
+Para que el mensaje llegue a R3 desde R1, necesitas TTL >= 3:
+- TTL=3: R1->R2 (TTL=2), R2->R3 (TTL=1), R3 procesa (TTL=1 > 0) ✓
+- TTL=2: R1->R2 (TTL=1), R2->R3 (TTL=0), R3 descarta (TTL=0) ✗
+
+
+================================================================================
+TEST 4: Prevención de loops infinitos
+================================================================================
+
+OBJETIVO:
+---------
+Verificar que el TTL previene loops infinitos causados por tablas mal
+configuradas (como en Prueba 1 de Parte 1).
+
+SETUP:
+------
+Usar la configuración incorrecta de la Prueba 1:
+
+Terminal 1 - R1:
+python3 router.py 127.0.0.1 8881 rutas_R1_v2.txt
+
+Terminal 2 - R2 (CON TABLA MAL CONFIGURADA):
+# Modificar rutas_R2_v2.txt para crear el loop:
+# 127.0.0.1 8881 8881 127.0.0.1 8881
+# 127.0.0.1 8883 8883 127.0.0.1 8881  (envía a R1 en lugar de R3)
+python3 router.py 127.0.0.1 8882 rutas_R2_v2.txt
+
+Terminal 3 - R3:
+python3 router.py 127.0.0.1 8883 rutas_R3_v2.txt
+
+PRUEBA:
+-------
+Terminal 4:
+echo "127.0.0.1;8883;5;Test loop con TTL" | nc -u 127.0.0.1 8881
+
+RESULTADO ESPERADO:
+-------------------
+El paquete circulará entre R1 y R2, decrementando el TTL en cada salto:
+
+Ciclo 1: R1 (TTL=5) -> R2 (TTL=4) -> R1 (TTL=3) -> R2 (TTL=2) -> R1 (TTL=1) -> R2 (TTL=0)
+
+Cuando llegue a R1 con TTL=0, R1 descartará el paquete:
+"Se recibio paquete 127.0.0.1:8883:0:Test loop con TTL con TTL 0"
+
+VERIFICACIÓN:
+-------------
+✓ El loop no es infinito
+✓ El paquete se descarta después de 5 saltos
+✓ No hay más mensajes después del descarte
+✓ El TTL previene exitosamente el loop infinito
+
+
+================================================================================
+RESUMEN DE COMPORTAMIENTO DEL TTL
+================================================================================
+
+1. PROCESAMIENTO:
+   - Si TTL <= 0: Descartar e imprimir mensaje
+   - Si TTL > 0: Procesar normalmente
+
+2. FORWARDING:
+   - Antes de reenviar: TTL = TTL - 1
+   - El router receptor ve el TTL decrementado
+
+3. DESTINO FINAL:
+   - El router de destino también verifica TTL > 0
+   - Si llega con TTL=0, se descarta (no se muestra el mensaje)
+   - Para llegar, TTL debe ser > número_de_saltos
+
+4. PREVENCIÓN DE LOOPS:
+   - El TTL limita la cantidad de saltos máxima
+   - Loops infinitos se convierten en loops finitos
+   - El paquete se descarta cuando TTL llega a 0
+
+5. FORMATO DE MENSAJE DE DESCARTE:
+   "Se recibio paquete [IP:Puerto:TTL:mensaje] con TTL 0"
+
+
+================================================================================
+COMANDOS RÁPIDOS PARA TESTING
+================================================================================
+
+# Test 1: TTL suficiente (debe llegar con TTL >= 3)
+echo "127.0.0.1;8883;3;OK" | nc -u 127.0.0.1 8881
+
+# Test 2: TTL insuficiente (no llega con TTL = 1)
+echo "127.0.0.1;8883;1;NO" | nc -u 127.0.0.1 8881
+
+# Test 3: TTL exacto (no llega con TTL = 2)
+echo "127.0.0.1;8883;2;Límite" | nc -u 127.0.0.1 8881
+
+# Test 4: Diferentes TTL para observar comportamiento
+echo "127.0.0.1;8883;10;TTL alto" | nc -u 127.0.0.1 8881
+echo "127.0.0.1;8883;4;TTL medio" | nc -u 127.0.0.1 8881
+echo "127.0.0.1;8883;3;TTL mínimo" | nc -u 127.0.0.1 8881
+
+================================================================================
+

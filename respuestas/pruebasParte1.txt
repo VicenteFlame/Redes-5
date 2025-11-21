@@ -1,0 +1,392 @@
+================================================================================
+PRUEBAS PARTE 1
+================================================================================
+
+================================================================================
+PRUEBA 1: TABLA DE RUTAS MAL CONFIGURADA
+================================================================================
+
+CONFIGURACIÓN DE LA PRUEBA:
+----------------------------
+Se modificó el archivo rutas_R2_v2.txt de la siguiente manera:
+
+Configuración ORIGINAL (correcta):
+127.0.0.1 8881 8881 127.0.0.1 8881
+127.0.0.1 8883 8883 127.0.0.1 8883
+
+Configuración MODIFICADA (incorrecta):
+127.0.0.1 8881 8881 127.0.0.1 8881
+127.0.0.1 8883 8883 127.0.0.1 8881
+
+CAMBIO: La segunda línea ahora envía paquetes destinados a R3 (8883) hacia 
+R1 (8881) en lugar de enviarlos directamente a R3.
+
+
+TOPOLOGÍA:
+----------
+R1 (8881) <----> R2 (8882) <----> R3 (8883)
+
+
+PRUEBA REALIZADA:
+-----------------
+Comando: echo "127.0.0.1;8883;Hola R3" | nc -u 127.0.0.1 8881
+
+
+OBSERVACIONES:
+--------------
+
+1. CREACIÓN DE UN LOOP INFINITO:
+   El paquete entra en un ciclo infinito entre R1 y R2:
+   
+   - R1 recibe el paquete con destino 8883
+   - R1 consulta su tabla: 8883 está en rango [8882, 8883], envía a R2
+   - R2 recibe el paquete con destino 8883
+   - R2 consulta su tabla (MAL CONFIGURADA): 8883 coincide con [8883, 8883]
+   - R2 envía a R1 (en lugar de a R3)
+   - R1 recibe nuevamente el paquete con destino 8883
+   - R1 vuelve a enviarlo a R2
+   - EL CICLO SE REPITE INDEFINIDAMENTE
+
+2. SÍNTOMAS VISIBLES:
+   - Los terminales de R1 y R2 muestran mensajes de "redirigiendo paquete" 
+     continuamente
+   - El paquete NUNCA llega a R3
+   - El sistema queda atrapado reenviando el mismo paquete una y otra vez
+   - No hay mecanismo TTL (Time To Live) para detener el loop
+
+3. IMPLICACIONES:
+   - Una sola tabla mal configurada puede inutilizar toda la red
+   - Los paquetes consumen recursos infinitamente sin llegar a destino
+   - Este es un problema crítico conocido como "routing loop"
+   - En redes reales, el campo TTL del header IP previene esto decrementándose
+     en cada salto y descartando el paquete cuando llega a 0
+
+
+CONCLUSIÓN:
+-----------
+La configuración incorrecta de tablas de rutas puede crear loops de 
+enrutamiento que hacen que los paquetes circulen indefinidamente sin llegar
+a su destino. Esto demuestra la importancia de:
+- Configurar correctamente las tablas de rutas
+- Implementar mecanismos de prevención de loops (como TTL)
+- Validar las rutas antes de ponerlas en producción
+
+
+================================================================================
+PRUEBA 2: ROUND-ROBIN CON 5 ROUTERS (ESTRUCTURA PASO 7)
+================================================================================
+
+ESTRUCTURA DE LA RED:
+---------------------
+R1 (8881) <-> R2 (8882) <-> R3 (8883)
+                |              |
+                v              v
+              R4 (8884)      R5 (8885)
+
+Nota: R2 tiene múltiples rutas hacia el rango 8883-8885:
+  - Ruta A: 127.0.0.1 8883 8885 127.0.0.1 8883 (hacia R3)
+  - Ruta B: 127.0.0.1 8883 8885 127.0.0.1 8884 (hacia R4)
+
+
+ARCHIVOS DE RUTAS UTILIZADOS:
+------------------------------
+
+# rutas_R1_v3.txt
+127.0.0.1 8882 8885 127.0.0.1 8882
+
+# rutas_R2_v3.txt
+127.0.0.1 8881 8881 127.0.0.1 8881
+127.0.0.1 8883 8885 127.0.0.1 8883
+127.0.0.1 8883 8885 127.0.0.1 8884
+
+# rutas_R3_v3.txt
+127.0.0.1 8881 8882 127.0.0.1 8882
+127.0.0.1 8881 8882 127.0.0.1 8885
+127.0.0.1 8884 8885 127.0.0.1 8882
+127.0.0.1 8884 8885 127.0.0.1 8885
+
+# rutas_R4_v3.txt
+127.0.0.1 8881 8883 127.0.0.1 8882
+127.0.0.1 8881 8883 127.0.0.1 8885
+127.0.0.1 8885 8885 127.0.0.1 8885
+
+# rutas_R5_v3.txt
+127.0.0.1 8881 8884 127.0.0.1 8884
+127.0.0.1 8881 8884 127.0.0.1 8883
+
+
+PRUEBAS REALIZADAS:
+-------------------
+Se enviaron 6 paquetes consecutivos de R1 a R5:
+
+echo "127.0.0.1;8885;Paquete 1" | nc -u 127.0.0.1 8881
+echo "127.0.0.1;8885;Paquete 2" | nc -u 127.0.0.1 8881
+echo "127.0.0.1;8885;Paquete 3" | nc -u 127.0.0.1 8881
+echo "127.0.0.1;8885;Paquete 4" | nc -u 127.0.0.1 8881
+echo "127.0.0.1;8885;Paquete 5" | nc -u 127.0.0.1 8881
+echo "127.0.0.1;8885;Paquete 6" | nc -u 127.0.0.1 8881
+
+
+OBSERVACIONES:
+--------------
+
+1. ALTERNANCIA DE RUTAS (ROUND-ROBIN):
+   
+   Paquete 1: R1 -> R2 -> R3 -> R5 (R2 usa ruta hacia 8883)
+   Paquete 2: R1 -> R2 -> R4 -> R5 (R2 usa ruta hacia 8884)
+   Paquete 3: R1 -> R2 -> R3 -> R5 (R2 usa ruta hacia 8883)
+   Paquete 4: R1 -> R2 -> R4 -> R5 (R2 usa ruta hacia 8884)
+   Paquete 5: R1 -> R2 -> R3 -> R5 (R2 usa ruta hacia 8883)
+   Paquete 6: R1 -> R2 -> R4 -> R5 (R2 usa ruta hacia 8884)
+   
+   CONFIRMADO: R2 alterna entre sus dos rutas disponibles de forma cíclica.
+
+
+2. CANTIDAD DE SALTOS:
+   
+   RUTA VÍA R3:  R1 -> R2 -> R3 -> R5  =  3 saltos
+   RUTA VÍA R4:  R1 -> R2 -> R4 -> R5  =  3 saltos
+   
+   Todos los paquetes dan exactamente 3 saltos.
+
+
+3. ¿SIEMPRE DAN LA MISMA CANTIDAD DE SALTOS?
+   
+   SÍ. En esta configuración particular, ambas rutas alternativas tienen 
+   la misma longitud (3 saltos), por lo que todos los paquetes atraviesan
+   la misma cantidad de routers independientemente de qué ruta tome R2.
+
+
+4. COMPARACIÓN CON CANTIDAD MÍNIMA DE SALTOS:
+   
+   Camino más corto posible de R1 a R5: R1 -> R2 -> (R3 o R4) -> R5 = 3 saltos
+   
+   Caminos tomados por los paquetes: 3 saltos (ambas rutas)
+   
+   CONCLUSIÓN: Los paquetes siguen rutas ÓPTIMAS. No hay overhead adicional
+   por el uso de round-robin, ya que ambas rutas alternativas tienen la
+   misma longitud que el camino más corto.
+
+
+5. OBSERVACIÓN ADICIONAL SOBRE R3 Y R4:
+   
+   Tanto R3 como R4 también tienen múltiples rutas hacia R5:
+   
+   R3 puede ir: R3 -> R2 -> R4 -> R5  o  R3 -> R5 (directo)
+   R4 puede ir: R4 -> R2 -> R3 -> R5  o  R4 -> R5 (directo)
+   
+   En las pruebas observadas, ambos prefieren la ruta directa a R5 (más corta),
+   lo cual es correcto según el orden de las rutas en sus tablas.
+
+
+CONCLUSIÓN PRUEBA 2:
+--------------------
+- Round-robin funciona correctamente, alternando entre rutas disponibles
+- En esta topología, ambas rutas alternativas son óptimas (mismo número de saltos)
+- Todos los paquetes llegan correctamente a R5
+- El sistema balancea la carga entre R3 y R4 de forma equitativa
+
+
+================================================================================
+PRUEBA 3: ROUND-ROBIN CON 7 ROUTERS (TEST 2 PASO 8)
+================================================================================
+
+ESTRUCTURA DE LA RED:
+---------------------
+R0 (8880) <-> R1 (8881) <-> R2 (8882) <-> R3 (8883) <-> R6 (8886)
+                              |              |
+                              v              v
+                            R4 (8884)      R5 (8885)
+
+
+ARCHIVOS DE RUTAS UTILIZADOS:
+------------------------------
+
+# rutas_R0_v4.txt
+127.0.0.1 8881 8886 127.0.0.1 8881
+127.0.0.1 8881 8886 127.0.0.1 8882
+
+# rutas_R1_v4.txt
+127.0.0.1 8880 8880 127.0.0.1 8880
+127.0.0.1 8882 8886 127.0.0.1 8882
+
+# rutas_R2_v4.txt
+127.0.0.1 8880 8881 127.0.0.1 8880
+127.0.0.1 8880 8881 127.0.0.1 8881
+127.0.0.1 8883 8886 127.0.0.1 8883
+127.0.0.1 8883 8886 127.0.0.1 8884
+
+# rutas_R3_v4.txt
+127.0.0.1 8880 8882 127.0.0.1 8882
+127.0.0.1 8880 8882 127.0.0.1 8886
+127.0.0.1 8884 8885 127.0.0.1 8882
+127.0.0.1 8884 8885 127.0.0.1 8886
+
+# rutas_R4_v4.txt
+127.0.0.1 8880 8883 127.0.0.1 8882
+127.0.0.1 8880 8883 127.0.0.1 8886
+127.0.0.1 8885 8886 127.0.0.1 8886
+
+# rutas_R5_v4.txt
+127.0.0.1 8880 8884 127.0.0.1 8884
+127.0.0.1 8880 8884 127.0.0.1 8883
+
+# rutas_R6_v4.txt
+127.0.0.1 8880 8885 127.0.0.1 8882
+127.0.0.1 8880 8885 127.0.0.1 8883
+
+
+PRUEBAS REALIZADAS:
+-------------------
+Se enviaron 6 paquetes consecutivos de R1 a R5 (igual que en Prueba 2):
+
+echo "127.0.0.1;8885;Paquete 1" | nc -u 127.0.0.1 8881
+echo "127.0.0.1;8885;Paquete 2" | nc -u 127.0.0.1 8881
+echo "127.0.0.1;8885;Paquete 3" | nc -u 127.0.0.1 8881
+echo "127.0.0.1;8885;Paquete 4" | nc -u 127.0.0.1 8881
+echo "127.0.0.1;8885;Paquete 5" | nc -u 127.0.0.1 8881
+echo "127.0.0.1;8885;Paquete 6" | nc -u 127.0.0.1 8881
+
+
+OBSERVACIONES:
+--------------
+
+1. ALTERNANCIA DE RUTAS (ROUND-ROBIN):
+   
+   R2 tiene múltiples rutas hacia el rango 8883-8886:
+   - Ruta A: Hacia R3 (8883)
+   - Ruta B: Hacia R4 (8884)
+   
+   R3 también tiene múltiples rutas hacia el rango 8884-8885:
+   - Ruta A: Hacia R2 (8882)
+   - Ruta B: Hacia R6 (8886)
+   
+   R4 tiene ruta única hacia R5:
+   - Hacia R6 (8886)
+   
+   
+   RUTAS OBSERVADAS:
+   
+   Paquete 1: R1 -> R2 -> R3 -> R2 -> R4 -> R6 -> R5 (R2 usa ruta hacia 8883, 
+              luego R3 usa ruta hacia 8882, que vuelve a R2, R2 reenvía a 8884)
+   
+   Paquete 2: R1 -> R2 -> R4 -> R6 -> R5 (R2 usa ruta hacia 8884)
+   
+   Paquete 3: R1 -> R2 -> R3 -> R6 -> R5 (R2 usa ruta hacia 8883, R3 usa 
+              ruta hacia 8886)
+   
+   Paquete 4: R1 -> R2 -> R4 -> R6 -> R5 (R2 usa ruta hacia 8884)
+   
+   Paquete 5: R1 -> R2 -> R3 -> R2 -> R4 -> R6 -> R5 (similar a paquete 1)
+   
+   Paquete 6: R1 -> R2 -> R4 -> R6 -> R5 (R2 usa ruta hacia 8884)
+   
+   CONFIRMADO: Tanto R2 como R3 alternan entre sus rutas disponibles usando
+   round-robin independientemente.
+
+
+2. CANTIDAD DE SALTOS:
+   
+   Paquete 1: R1 -> R2 -> R3 -> R2 -> R4 -> R6 -> R5  =  6 saltos
+   Paquete 2: R1 -> R2 -> R4 -> R6 -> R5              =  4 saltos
+   Paquete 3: R1 -> R2 -> R3 -> R6 -> R5              =  4 saltos
+   Paquete 4: R1 -> R2 -> R4 -> R6 -> R5              =  4 saltos
+   Paquete 5: R1 -> R2 -> R3 -> R2 -> R4 -> R6 -> R5  =  6 saltos
+   Paquete 6: R1 -> R2 -> R4 -> R6 -> R5              =  4 saltos
+   
+   Los saltos varían entre 4 y 6 dependiendo de la ruta tomada.
+
+
+3. ¿SIEMPRE DAN LA MISMA CANTIDAD DE SALTOS?
+   
+   NO. En esta configuración, las diferentes rutas tienen longitudes distintas:
+   
+   - Ruta más corta: R1 -> R2 -> R4 -> R6 -> R5 = 4 saltos
+   - Ruta intermedia: R1 -> R2 -> R3 -> R6 -> R5 = 4 saltos  
+   - Ruta más larga: R1 -> R2 -> R3 -> R2 -> ... = 6 saltos (cuando R3 vuelve a R2)
+   
+   Algunos paquetes toman 4 saltos y otros toman 6 saltos, dependiendo de
+   las decisiones de round-robin en cada router intermedio.
+   
+   Diferencia con Prueba 2: En la Prueba 2, ambas rutas alternativas tenían
+   la MISMA longitud (3 saltos). Aquí las rutas tienen longitudes DIFERENTES.
+
+
+4. COMPARACIÓN CON CANTIDAD MÍNIMA DE SALTOS:
+   
+   Camino más corto posible de R1 a R5: 
+   R1 -> R2 -> R4 -> R6 -> R5  =  4 saltos
+   
+   o también:
+   R1 -> R2 -> R3 -> R6 -> R5  =  4 saltos
+   
+   Caminos tomados por los paquetes: Entre 4 y 6 saltos
+   
+   ANÁLISIS:
+   - Paquetes 2, 3, 4, 6: Toman rutas ÓPTIMAS (4 saltos = mínimo)
+   - Paquetes 1, 5: Toman rutas SUB-ÓPTIMAS (6 saltos > 4 mínimo)
+   
+   OVERHEAD: 50% de los paquetes (2 de 6) tomaron rutas sub-óptimas con
+   50% más saltos que el mínimo (6 vs 4).
+   
+   RAZÓN: Cuando R3 usa round-robin y selecciona enviar de vuelta a R2
+   (puerto 8882) en lugar de ir a R6, se crea un camino más largo. Esto
+   ocurre porque R3 tiene dos opciones para llegar a destinos 8884-8885:
+   volver a R2 o ir a R6, y alterna entre ellas sin considerar eficiencia.
+
+
+5. IMPLICACIÓN DEL ROUND-ROBIN:
+   
+   A diferencia de la Prueba 2 donde ambas rutas alternativas tenían la
+   misma longitud, aquí el round-robin puede seleccionar rutas sub-óptimas.
+   
+   El algoritmo NO considera la calidad/longitud de las rutas, solo las
+   alterna equitativamente. Esto puede resultar en:
+   - Mayor latencia para algunos paquetes
+   - Uso ineficiente de recursos de red
+   - Mayor congestión en algunos enlaces
+   
+   En redes reales, esto se soluciona con protocolos de enrutamiento que
+   consideran métricas como costo, latencia, ancho de banda, etc., no solo
+   balanceo equitativo.
+
+
+CONCLUSIÓN PRUEBA 3:
+--------------------
+- Round-robin funciona correctamente pero NO garantiza rutas óptimas
+- Los paquetes NO siempre dan la misma cantidad de saltos (varían entre 4 y 6)
+- 50% de los paquetes tomaron rutas sub-óptimas (6 saltos vs 4 mínimo)
+- Cuando las rutas alternativas tienen diferentes longitudes, round-robin
+  puede degradar el rendimiento
+- La Prueba 2 no mostró este problema porque ambas rutas tenían igual longitud
+- En redes reales se requieren protocolos más sofisticados que consideren
+  métricas de calidad además de balanceo de carga
+
+
+================================================================================
+CONCLUSIONES GENERALES
+================================================================================
+
+1. IMPORTANCIA DE LA CONFIGURACIÓN CORRECTA:
+   Una tabla de rutas mal configurada puede crear loops infinitos que
+   inutilizan la red. Es crítico validar las configuraciones.
+
+2. EFICACIA DE ROUND-ROBIN:
+   El algoritmo round-robin balancea la carga de forma equitativa entre
+   rutas alternativas, mejorando la utilización de recursos.
+
+3. OPTIMIZACIÓN DE RUTAS:
+   En las configuraciones probadas, round-robin no introduce overhead
+   adicional ya que alterna entre rutas de longitud equivalente.
+
+4. ESCALABILIDAD:
+   El sistema de contadores independientes por área permite manejar
+   redes complejas con múltiples regiones sin interferencias.
+
+5. NECESIDAD DE MECANISMOS DE PREVENCIÓN:
+   La ausencia de TTL en nuestra implementación permitió observar loops
+   infinitos, lo que demuestra la importancia de este mecanismo en redes
+   reales.
+
+================================================================================
+
